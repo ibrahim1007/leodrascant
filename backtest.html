@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aplikasi Analisis Backtest</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            /* Memberikan padding atas agar konten tidak tertutup header tetap */
+            padding-top: 5rem; /* Menyesuaikan dengan tinggi header */
+        }
+        .header-global {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 1.25rem 2rem;
+            background-color: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid #e0e0e0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            z-index: 50;
+            color: #333333;
+            font-size: 0.8rem;
+        }
+        .header-global a {
+            color: #333333;
+        }
+        @media (max-width: 640px) {
+            .header-global {
+                padding: 1rem 1.25rem;
+                font-size: 0.7rem;
+            }
+            .header-global .flex.items-center.gap-4 {
+                gap: 0.75rem;
+            }
+            .header-global .absolute {
+                display: none;
+            }
+            body {
+                padding-top: 4rem; /* Padding yang lebih kecil untuk layar seluler */
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Global Header Component -->
+    <div class="header-global">
+        <div class="flex items-center gap-4">
+            <span class="font-light">Backtest</span>
+        </div>
+        <div class="text-center absolute left-1/2 -translate-x-1/2">
+            <span id="currentDateHeader"></span>
+            <span id="currentTimeHeader"></span>
+        </div>
+        <div class="flex items-center gap-4">
+            <a href="beranda.html" class="font-light hover:underline">Beranda</a>
+            <a href="#" class="font-light hover:underline">Backtest</a>
+            <a href="investasi.html" class="font-light hover:underline">Investasi</a>
+        </div>
+    </div>
+    
+    <!-- Kontainer utama tanpa batasan lebar, sekarang menggunakan full space -->
+    <div class="container mx-auto bg-white p-6 md:p-8 rounded-xl shadow-lg border border-gray-200 space-y-6">
+
+        <!-- Bagian Header Utama -->
+        <div class="bg-gray-900 text-white p-6 md:p-8 rounded-t-xl">
+            <h1 class="text-3xl font-light text-center">Analisis Backtest Perdagangan</h1>
+            <p class="text-center text-gray-400 font-light mt-2">Laporan komprehensif dari data file CSV Anda.</p>
+        </div>
+
+        <div class="p-6 md:p-8 space-y-6">
+            <!-- Bagian Unggah File -->
+            <div class="flex justify-center items-center">
+                <label id="upload-button" class="w-full md:w-auto inline-flex items-center justify-center px-8 py-3 bg-gray-900 text-white font-light rounded-full shadow-md hover:bg-gray-700 transform hover:scale-105 transition-all duration-200 cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1" />
+                        <path d="M12 12l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                    Unggah File CSV
+                    <input type="file" id="file-upload" accept=".csv" class="hidden" />
+                </label>
+            </div>
+
+            <!-- Wadah untuk pesan status (loading atau error) -->
+            <div id="status-container" class="text-center mt-4"></div>
+
+            <!-- Bagian Hasil -->
+            <div id="results-container" class="space-y-8 hidden">
+                <!-- Statistik Ringkasan Utama -->
+                <div id="primary-metrics-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+                    <!-- Metrik utama akan dirender di sini (Total Perdagangan, Win Rate, P/L) -->
+                </div>
+                
+                <!-- Statistik Tambahan (berturut-turut) -->
+                <div id="secondary-metrics-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-center">
+                    <!-- Metrik tambahan akan dirender di sini (TP dan SL berturut-turut) -->
+                </div>
+
+                <!-- Wadah untuk grafik, sekarang lebih lebar -->
+                <div class="w-full">
+                    <div class="bg-gray-100 p-4 rounded-xl shadow-inner mt-6 border border-gray-200 h-96 flex flex-col">
+                        <h3 class="text-lg font-light text-gray-900 text-center mb-4">Kurva Profit/Loss Kumulatif</h3>
+                        <canvas id="profitChart" class="flex-grow"></canvas>
+                    </div>
+                </div>
+                
+                <!-- Wadah untuk tabel CSV -->
+                <div id="table-container" class="overflow-x-auto rounded-lg shadow-inner border border-gray-200 mt-6">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr id="table-headers"></tr>
+                        </thead>
+                        <tbody id="table-body" class="bg-white divide-y divide-gray-200"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Mendapatkan elemen HTML dari DOM
+        const fileUpload = document.getElementById('file-upload');
+        const statusContainer = document.getElementById('status-container');
+        const resultsContainer = document.getElementById('results-container');
+        const primaryMetricsGrid = document.getElementById('primary-metrics-grid');
+        const secondaryMetricsGrid = document.getElementById('secondary-metrics-grid');
+        const profitChartCanvas = document.getElementById('profitChart');
+        const tableContainer = document.getElementById('table-container');
+        const tableHeaders = document.getElementById('table-headers');
+        const tableBody = document.getElementById('table-body');
+        
+        let profitChartInstance;
+
+        // Mendapatkan elemen untuk header global
+        const currentDateHeader = document.getElementById('currentDateHeader');
+        const currentTimeHeader = document.getElementById('currentTimeHeader');
+
+        // Fungsi untuk memperbarui waktu dan tanggal
+        function updateDateTime() {
+            const now = new Date();
+            const dateOptions = { day: 'numeric', month: 'long', year: 'numeric' };
+            const timeOptions = { hour: '2-digit', minute: '2-digit' };
+            currentDateHeader.textContent = now.toLocaleDateString('id-ID', dateOptions);
+            currentTimeHeader.textContent = now.toLocaleTimeString('id-ID', timeOptions);
+        }
+
+        // Memperbarui waktu setiap detik
+        setInterval(updateDateTime, 1000);
+        updateDateTime();
+
+
+        /**
+         * Fungsi untuk memparsing teks CSV menjadi array of objects.
+         * @param {string} text - Teks mentah dari file CSV.
+         * @returns {Array<Object>} - Array dari objek, di mana setiap objek adalah baris.
+         */
+        function parseCsv(text) {
+            // Memisahkan baris berdasarkan newline dan memfilter baris kosong
+            const lines = text.split('\n').filter(line => line.trim() !== '');
+            if (lines.length < 1) {
+                return [];
+            }
+            
+            // Mengambil header dari baris pertama dan membersihkan whitespace
+            const headers = lines[0].split(';').map(header => header.trim());
+            
+            // Memproses setiap baris data setelah header
+            const data = lines.slice(1).map(line => {
+                const values = line.split(';').map(value => value.trim());
+                if (values.length !== headers.length) {
+                    return null; // Mengabaikan baris yang tidak cocok dengan jumlah header
+                }
+                
+                let row = {};
+                headers.forEach((header, i) => {
+                    row[header] = values[i];
+                });
+                return row;
+            }).filter(row => row !== null);
+            
+            return data;
+        }
+
+        /**
+         * Fungsi untuk menghitung statistik dari data CSV dan mengembalikan metrik serta riwayat profit.
+         * @param {Array<Object>} data - Data CSV yang sudah diparsing.
+         * @returns {Object} - Objek berisi metrik dan riwayat profit.
+         */
+        function calculateStatistics(data) {
+            let cumulativeProfit = 0;
+            let profitHistory = [{ trade: 0, profit: 0 }];
+            let totalTrades = 0;
+            let winCount = 0;
+            let currentTPStreak = 0;
+            let maxTPStreak = 0;
+            let currentSLStreak = 0;
+            let maxSLStreak = 0;
+            
+            data.forEach((trade, index) => {
+                const entryPrice = parseFloat(trade['Entry']);
+                const tpPrice = parseFloat(trade['TP']);
+                const slPrice = parseFloat(trade['SL']);
+                const keterangan = trade['Keterangan'].toUpperCase();
+
+                if (isNaN(entryPrice) || isNaN(tpPrice) || isNaN(slPrice)) {
+                    return;
+                }
+                
+                totalTrades++;
+                let profitLoss = 0;
+
+                if (keterangan === 'TP') {
+                    // TP (Take Profit): profit is the difference between TP and Entry
+                    profitLoss = tpPrice - entryPrice;
+                    winCount++;
+                    currentTPStreak++;
+                    currentSLStreak = 0; // Reset SL streak
+                    if (currentTPStreak > maxTPStreak) {
+                        maxTPStreak = currentTPStreak;
+                    }
+                } else if (keterangan === 'SL') {
+                    // SL (Stop Loss): loss is the difference between SL and Entry
+                    profitLoss = slPrice - entryPrice;
+                    currentSLStreak++;
+                    currentTPStreak = 0; // Reset TP streak
+                    if (currentSLStreak > maxSLStreak) {
+                        maxSLStreak = currentSLStreak;
+                    }
+                }
+
+                cumulativeProfit += profitLoss;
+                profitHistory.push({ trade: index + 1, profit: cumulativeProfit });
+            });
+
+            const winRate = totalTrades > 0 ? (winCount / totalTrades) * 100 : 0;
+
+            return {
+                totalTrades,
+                finalProfit: cumulativeProfit,
+                winRate: winRate.toFixed(2),
+                maxTPStreak,
+                maxSLStreak,
+                profitHistory,
+            };
+        }
+
+        /**
+         * Fungsi untuk merender data tabel ke DOM.
+         * @param {Array<Object>} data - Data CSV yang sudah diparsing.
+         */
+        function renderTable(data) {
+            // Membersihkan konten tabel sebelumnya
+            tableHeaders.innerHTML = '';
+            tableBody.innerHTML = '';
+
+            if (data.length === 0) {
+                tableContainer.classList.add('hidden');
+                return;
+            }
+
+            // Mendapatkan header dari objek pertama dalam data
+            const headers = Object.keys(data[0]);
+
+            // Membuat baris header
+            headers.forEach(header => {
+                const th = document.createElement('th');
+                th.className = 'px-6 py-3 text-left text-xs font-light text-gray-500 uppercase tracking-wider';
+                th.textContent = header;
+                tableHeaders.appendChild(th);
+            });
+
+            // Membuat baris data
+            data.forEach((row, index) => {
+                const tr = document.createElement('tr');
+                tr.className = index % 2 === 0 ? 'bg-white' : 'bg-gray-50'; // Styling zebra-striping
+                Object.values(row).forEach(value => {
+                    const td = document.createElement('td');
+                    td.className = 'px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-light';
+                    td.textContent = value;
+                    tr.appendChild(td);
+                });
+                tableBody.appendChild(tr);
+            });
+            
+            tableContainer.classList.remove('hidden');
+        }
+
+        /**
+         * Fungsi untuk merender statistik ringkasan.
+         * @param {Object} metrics - Objek berisi metrik yang sudah dihitung.
+         */
+        function renderMetrics(metrics) {
+            primaryMetricsGrid.innerHTML = '';
+            secondaryMetricsGrid.innerHTML = '';
+            
+            // Metrik Utama
+            const primaryMetricsList = [
+                { label: 'Total Perdagangan', value: metrics.totalTrades },
+                { label: 'Probabilitas Kemenangan', value: `${metrics.winRate}%`},
+                { label: 'Profit/Loss Kumulatif', value: metrics.finalProfit.toFixed(4) },
+            ];
+
+            primaryMetricsList.forEach(item => {
+                const card = document.createElement('div');
+                card.className = 'bg-gray-100 p-4 rounded-xl shadow-md border border-gray-200';
+                card.innerHTML = `
+                    <p class="text-sm font-light text-gray-700">${item.label}</p>
+                    <p class="text-2xl font-light text-gray-900 mt-1">${item.value}</p>
+                `;
+                primaryMetricsGrid.appendChild(card);
+            });
+            
+            // Metrik Sekunder
+            const secondaryMetricsList = [
+                { label: 'TP Berturut-turut', value: metrics.maxTPStreak },
+                { label: 'SL Berturut-turut', value: metrics.maxSLStreak },
+            ];
+            
+            secondaryMetricsList.forEach(item => {
+                const card = document.createElement('div');
+                card.className = 'bg-gray-100 p-4 rounded-xl shadow-md border border-gray-200';
+                card.innerHTML = `
+                    <p class="text-sm font-light text-gray-700">${item.label}</p>
+                    <p class="text-2xl font-light text-gray-900 mt-1">${item.value}</p>
+                `;
+                secondaryMetricsGrid.appendChild(card);
+            });
+        }
+
+        /**
+         * Fungsi untuk merender grafik menggunakan Chart.js.
+         * @param {Array<Object>} history - Riwayat profit kumulatif per perdagangan.
+         */
+        function renderChart(history) {
+            if (profitChartInstance) {
+                profitChartInstance.destroy();
+            }
+
+            const chartLabels = history.map(item => item.trade);
+            const chartData = history.map(item => item.profit);
+
+            profitChartInstance = new Chart(profitChartCanvas, {
+                type: 'line',
+                data: {
+                    labels: chartLabels,
+                    datasets: [{
+                        label: 'Profit/Loss',
+                        data: chartData,
+                        borderColor: 'rgb(0, 0, 0)',
+                        backgroundColor: 'rgba(0, 0, 0, 0.1)',
+                        tension: 0.2,
+                        pointRadius: 0,
+                        pointHoverRadius: 5
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed.y !== null) {
+                                        return `${label}${context.parsed.y.toFixed(4)}`;
+                                    }
+                                    return null;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: 'Jumlah Perdagangan'
+                            }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: 'Profit/Loss Kumulatif'
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Event listener untuk input file
+        fileUpload.addEventListener('change', (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            // Menampilkan status loading
+            statusContainer.innerHTML = `
+                <div class="flex justify-center items-center">
+                    <div class="w-8 h-8 border-4 border-dashed rounded-full animate-spin border-gray-900"></div>
+                </div>
+            `;
+            resultsContainer.classList.add('hidden');
+
+            const reader = new FileReader();
+
+            reader.onload = (e) => {
+                const text = e.target.result;
+                try {
+                    const data = parseCsv(text);
+                    if (data.length > 0) {
+                        const metrics = calculateStatistics(data);
+                        
+                        // Merender hasil
+                        statusContainer.innerHTML = '';
+                        resultsContainer.classList.remove('hidden');
+                        renderMetrics(metrics);
+                        renderChart(metrics.profitHistory);
+                        renderTable(data);
+                    } else {
+                        throw new Error('Tidak ada data yang valid ditemukan di file CSV.');
+                    }
+                } catch (err) {
+                    console.error("Error processing file:", err);
+                    statusContainer.innerHTML = `<p class="text-red-600 font-light">Kesalahan saat memproses file: ${err.message}.</p>`;
+                    resultsContainer.classList.add('hidden');
+                }
+            };
+
+            reader.onerror = () => {
+                statusContainer.innerHTML = `<p class="text-red-600 font-light">Terjadi kesalahan saat membaca file.</p>`;
+                resultsContainer.classList.add('hidden');
+            };
+
+            reader.readAsText(file);
+        });
+    </script>
+</body>
+</html>
